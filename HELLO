@@ -1,0 +1,253 @@
+--#############################################################
+--#                                                           ##
+--#   EDIT THIS BLOCK. NOTHING ELSE IN THE FILE CHANGES.      ##
+--#                                                           ##
+--#############################################################
+
+local Cfg = {
+    gitUser = "pcospal2-creator",
+    gitRepo = "Scripts",
+    branch = "main",
+}
+
+--#############################################################
+--#                                                           ##
+--#   STOP. EVERYTHING BELOW IS AUTOMATIC.                    ##
+--#                                                           ##
+--#############################################################
+
+-- Key system is already configured. You never need to touch this.
+local KeyCfg = {
+    Enabled    = true,
+    Service    = "Steller",
+    Identifier = "1031787",
+    Provider   = "Steller",
+    Link       = "https://jnkie.com/overview/steller",
+}
+
+
+--=====================================================
+--  LIBRARIES
+--=====================================================
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Junkie = nil
+if KeyCfg.Enabled then
+    local ok, lib = pcall(function()
+        return loadstring(game:HttpGet("https://jnkie.com/sdk/library.lua"))()
+    end)
+    if ok and lib then
+        Junkie = lib
+        Junkie.service    = KeyCfg.Service
+        Junkie.identifier = KeyCfg.Identifier
+        Junkie.provider   = KeyCfg.Provider
+    end
+end
+
+--=====================================================
+--  FETCH FROM GITHUB
+--=====================================================
+local function getScripts()
+    local apiUrl = string.format(
+        "https://api.github.com/repos/%s/%s/contents?ref=%s",
+        Cfg.gitUser, Cfg.gitRepo, Cfg.branch
+    )
+
+    local success, response = pcall(function()
+        return game:HttpGet(apiUrl)
+    end)
+
+    if not success then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "GitHub request failed",
+            Duration = 5
+        })
+        return {}
+    end
+
+    local decoded
+    success, decoded = pcall(function()
+        return game:GetService("HttpService"):JSONDecode(response)
+    end)
+
+    if not success then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "JSON parse failed",
+            Duration = 5
+        })
+        return {}
+    end
+
+    local scriptList = {}
+
+    for _, file in ipairs(decoded) do
+        if file.type == "file" then
+            table.insert(scriptList, {
+                Name = file.name,
+                RawUrl = file.download_url,
+                Path = file.path
+            })
+        end
+    end
+
+    return scriptList
+end
+
+--=====================================================
+--  THE HUB
+--=====================================================
+local function Start()
+    local Window = Rayfield:CreateWindow({
+        Name = "steller",
+        LoadingTitle = "steller hub loading",
+        LoadingSubtitle = "By steller",
+        ConfigurationSaving = {
+            Enabled = false
+        },
+        KeySystem = false
+    })
+
+    local scripts = getScripts()
+
+    -- MAIN TAB
+    local MainTab = Window:CreateTab("Scripts", 4483362458)
+    MainTab:CreateSection("Available Scripts")
+
+    if #scripts > 0 then
+        for _, script in ipairs(scripts) do
+            MainTab:CreateButton({
+                Name = script.Name,
+                Callback = function()
+
+                    Rayfield:Notify({
+                        Title = "Loading",
+                        Content = "Loading " .. script.Name .. "...",
+                        Duration = 2
+                    })
+
+                    local success, content = pcall(function()
+                        return game:HttpGet(script.RawUrl)
+                    end)
+
+                    if not success then
+                        Rayfield:Notify({
+                            Title = "Error",
+                            Content = "Failed to fetch script",
+                            Duration = 5
+                        })
+                        return
+                    end
+
+                    local loaded, func = pcall(loadstring, content)
+
+                    if loaded and func then
+                        local executed, err = pcall(func)
+
+                        if executed then
+                            Rayfield:Notify({
+                                Title = "Success",
+                                Content = script.Name .. " loaded!",
+                                Duration = 3
+                            })
+                        else
+                            Rayfield:Notify({
+                                Title = "Execution Error",
+                                Content = tostring(err):sub(1, 50),
+                                Duration = 5
+                            })
+                        end
+                    else
+                        Rayfield:Notify({
+                            Title = "Load Error",
+                            Content = "Invalid Lua file?",
+                            Duration = 5
+                        })
+                    end
+                end
+            })
+        end
+    else
+        MainTab:CreateLabel("No scripts found.")
+    end
+end
+
+--=====================================================
+--  KEY SYSTEM
+--=====================================================
+local function ShowKeySystem()
+    local KeyWindow = Rayfield:CreateWindow({
+        Name = "Key System",
+        LoadingTitle = "steller",
+        LoadingSubtitle = "Enter your license key",
+        ConfigurationSaving = { Enabled = false },
+        KeySystem = false
+    })
+
+    local Tab = KeyWindow:CreateTab("License", 4483362458)
+
+    Tab:CreateSection("Get a key")
+
+    Tab:CreateButton({
+        Name = "Copy Link",
+        Callback = function()
+            setclipboard(KeyCfg.Link)
+            Rayfield:Notify({
+                Title = "Copied",
+                Content = KeyCfg.Link,
+                Duration = 4
+            })
+        end
+    })
+
+    Tab:CreateSection("Redeem")
+
+    local enteredKey = ""
+    Tab:CreateInput({
+        Name = "License key",
+        PlaceholderText = "Paste your key",
+        RemoveTextAfterFocusLost = false,
+        Callback = function(text)
+            enteredKey = text
+        end
+    })
+
+    Tab:CreateButton({
+        Name = "Redeem Key",
+        Callback = function()
+            if enteredKey == "" then
+                Rayfield:Notify({
+                    Title = "Empty",
+                    Content = "Enter a key first",
+                    Duration = 4
+                })
+                return
+            end
+
+            local ok, result = pcall(Junkie.check_key, enteredKey)
+
+            if ok and result and result.valid then
+                getgenv().SCRIPT_KEY = enteredKey
+                Rayfield:Destroy()
+                task.wait(0.3)
+                Start()
+            else
+                Rayfield:Notify({
+                    Title = "Invalid key",
+                    Content = tostring(result and result.error or "ERROR"),
+                    Duration = 5
+                })
+            end
+        end
+    })
+end
+
+--=====================================================
+--  BOOT
+--=====================================================
+if KeyCfg.Enabled and Junkie then
+    ShowKeySystem()
+else
+    Start()
+end
